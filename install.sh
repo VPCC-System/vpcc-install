@@ -423,6 +423,34 @@ vi_fetch() {
   fi
   [ -n "$root" ] && vi_verify "$root" "$VI_V" || vi_die "the VPCC $VI_V download failed its check: $VI_WHY. Nothing was installed. Tell the VPCC owner."
   VI_ROOT="$root"
+  vi_toolkit_access "$root"
+}
+
+# vi_toolkit_access <release root> (REV-107, R-52 Finding B): every Mac installs the toolkit plugins
+# from their own private repos (vpcc-core for everyone), so read access to vpcc alone isn't enough: an
+# account without the rest installed "fine" without core. Checks each repo of a toolkit with its own
+# plugin in the release's toolkits.json (none there: an older release, nothing to check). The real run
+# stops before anything is installed; a dry run says so and goes on. Only "can't see it" (404/403)
+# counts; any other error is left to the plugin sync, which reports it.
+vi_toolkit_access() {
+  local root="$1" r err no="" who
+  [ "$VI_DRY" = 1 ] && [ "${VI_DRY_ACCESS:-0}" != 1 ] && return 0
+  [ -r "$root/toolkits.json" ] || return 0
+  for r in $("$VPCC_JQ" -r --arg o "$VPCC_ORG" '[.toolkits[]? | select(any(.plugins[]?; .kind == "own")) | (.repo // empty) | sub("@VPCC_ORG@"; $o)] | unique[]' "$root/toolkits.json" 2>/dev/null); do
+    case "$r" in "$VPCC_ORG"/*) ;; *) continue ;; esac
+    err="$(vi_gh api "repos/$r" --silent 2>&1 >/dev/null)" && continue
+    case "$err" in *"HTTP 404"*|*"HTTP 403"*|*"Not Found"*) no="$no${no:+, }$r" ;; esac
+  done
+  if [ -z "$no" ]; then
+    vi_say "$( [ "$VI_DRY" = 1 ] && printf '[dry-run] ')GitHub: access to the toolkit repos ok"
+    return 0
+  fi
+  who="$(vi_gh api user --jq .login 2>/dev/null)"
+  if [ "$VI_DRY" = 1 ]; then
+    vi_say "[dry-run] GitHub: your account${who:+ ($who)} can't read $no yet: the real run stops here until the VPCC owner gives it read access"
+    return 0
+  fi
+  vi_die "your GitHub account${who:+ ($who)} can read $VPCC_ORG/vpcc but not $no, which every Mac installs (the toolkit plugins). Ask the VPCC owner to give ${who:-that account} read access, accept the invitation if GitHub emails one, then paste the line again. Nothing was installed."
 }
 
 # vi_release: sets VI_V and makes $VPCC_HOME/releases/$VI_V. Nothing is left behind on failure.

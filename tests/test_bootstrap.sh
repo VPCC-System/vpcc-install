@@ -90,6 +90,9 @@ case "$*" in
      [ -f "$VPCC_TEST_FIX/noaccess" ] && { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
      [ -f "$VPCC_TEST_FIX/offline" ] && { echo "error connecting to api.github.com" >&2; exit 1; }
      exit 0 ;;
+  "api repos/testorg/"*" --silent") r="${2#repos/testorg/}"
+     [ -f "$VPCC_TEST_FIX/noaccess-$r" ] && { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+     exit 0 ;;
   "api -H Accept: application/vnd.github.raw repos/testorg/vpcc/contents/releases.json") cat "$VPCC_TEST_FIX/releases.json" ;;
   "api -H Accept: application/octet-stream repos/testorg/vpcc/releases/assets/"*) a="$*"; cat "$VPCC_TEST_FIX/asset-${a##*/}.tgz" ;;
   *) echo "gh stub: unexpected: $*" >&2; exit 1 ;;
@@ -140,7 +143,7 @@ fresh() {
   H="$SANDBOX/run $N/home dir"; L="$SANDBOX/run $N/log"; TTYF="$SANDBOX/run $N/tty"
   mkdir -p "$H" "$L"; printf 'y\n' > "$TTYF"
   V="$H/.vpcc"
-  rm -f "$FIX/noaccess" "$FIX/offline"
+  rm -f "$FIX/noaccess" "$FIX/offline" "$FIX"/noaccess-*
 }
 # boot [args...]: `cat install.sh | bash -s -- args` with every outside command stubbed.
 # Extra env (e.g. STUB_CLT_AFTER=3) goes in E=(...) set by the caller. Sets OUT, RC.
@@ -252,6 +255,14 @@ t "HOME unchanged, no ~/.vpcc"; eq "$(tree)" "$before"
 t "  …"; no_ [ -e "$V" ]
 t "temp folder removed"; eq "$(ls -A "$TD")" ""
 t "says so"; has "$OUT" "Dry run done: nothing was changed (the release was downloaded into a temp folder, checked, and removed)."
+t "REV-107: the toolkit repos' access checked too"; has "$(lg gh)" "api repos/testorg/vpcc-core --silent"
+t "  … and said ok"; has "$OUT" "[dry-run] GitHub: access to the toolkit repos ok"
+fresh; TD="$SANDBOX/run $N/tmpdir"; mkdir -p "$TD"; touch "$L/gh_logged" "$FIX/noaccess-vpcc-core"
+E=(VPCC_GH="$G/gh" TMPDIR="$TD")
+boot --dry-run --yes
+t "REV-107 dry run without vpcc-core access: goes on"; eq "$RC" 0
+t "  says the real run stops, names the repo and login"; has "$OUT" "[dry-run] GitHub: your account (robin-gh) can't read testorg/vpcc-core yet: the real run stops here"
+rm -f "$FIX/noaccess-vpcc-core"
 fresh; TD="$SANDBOX/run $N/tmpdir"; mkdir -p "$TD"; touch "$L/gh_logged"
 E=(VPCC_GH="$G/gh" TMPDIR="$TD"); index "$(rel 1.0.0 good 1 1111111111111111111111111111111111111111111111111111111111111111)"
 boot --dry-run
@@ -374,7 +385,13 @@ t "fails"; eq "$RC" 1
 t "message"; has "$OUT" "ask your lead for the GitHub org invite"
 t "names the GitHub login"; has "$OUT" "logged in to GitHub as robin-gh"
 t "no release"; no_ [ -e "$V/releases" ]
-rm -f "$FIX/noaccess"; touch "$FIX/offline"
+rm -f "$FIX/noaccess"; touch "$FIX/noaccess-vpcc-core"
+boot --yes
+t "REV-107: vpcc readable, vpcc-core not: fails"; eq "$RC" 1
+t "  message names the repo, the login and the fix"; has "$OUT" "your GitHub account (robin-gh) can read testorg/vpcc but not testorg/vpcc-core, which every Mac installs"
+t "  nothing installed"; no_ [ -e "$V/setup" ]
+t "  no release left"; eq "$(ls -A "$V/releases" 2>/dev/null)" ""
+rm -f "$FIX/noaccess-vpcc-core"; touch "$FIX/offline"
 boot --yes
 t "offline: other message"; has "$OUT" "couldn't reach testorg/vpcc on GitHub (error connecting"
 rm -f "$FIX/offline"
