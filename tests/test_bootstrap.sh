@@ -580,7 +580,10 @@ if [ -f "$VPCC_REPO/tools/make-release.sh" ]; then
   MG init -q -b main; MG config user.email "alex@example.com"; MG config user.name "Alex"
   /usr/bin/git init -q --bare -b main "$SANDBOX/mr-origin.git" >/dev/null 2>&1; MG remote add origin "$SANDBOX/mr-origin.git"
   MG add -A; MG commit -qm "test release"; MG push -q origin main >/dev/null 2>&1
-  MROUT="$(/usr/bin/env -i HOME="$SANDBOX" PATH=/usr/bin:/bin:/usr/sbin:/sbin TMPDIR="${TMPDIR:-/tmp}" VPCC_ORG=testorg \
+  # vpcc B-33: make-release runs tools/check-pins.sh --release, which reads the private toolkit repos
+  # on GitHub; this test has no network, so a stub stands in (vpcc's own test_release does the same).
+  printf '#!/bin/bash\necho "Pin checks ok (stub)."\n' > "$SANDBOX/check-pins-stub"; chmod +x "$SANDBOX/check-pins-stub"
+  MROUT="$(/usr/bin/env -i HOME="$SANDBOX" PATH=/usr/bin:/bin:/usr/sbin:/sbin TMPDIR="${TMPDIR:-/tmp}" VPCC_ORG=testorg VPCC_CHECK_PINS="$SANDBOX/check-pins-stub" \
     /bin/bash "$MR/tools/make-release.sh" --repo "$MR" --out "$SANDBOX/mr-out" --notes "test" \
     --url https://api.github.com/repos/testorg/vpcc/releases/assets/9 2>&1)"
   cp "$SANDBOX/mr-out/vpcc-1.3.0.tar.gz" "$FIX/asset-9.tgz" 2>/dev/null

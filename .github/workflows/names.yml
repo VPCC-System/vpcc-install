@@ -1,0 +1,23 @@
+# Internal-name check (BUILD-PLAN B-34; REV-23): keeps org, repo, tool and person names out of this
+# public repo. The names come only from two repository secrets, set by the VPCC owner with vpcc's
+# tools/set-leak-secret.sh; a run without them (a fork's pull request) is red.
+name: names
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  names:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: No internal names
+        env:
+          VPCC_LEAK_LIST: ${{ secrets.VPCC_LEAK_LIST }}
+          VPCC_INSTALL_NAMES: ${{ secrets.VPCC_INSTALL_NAMES }}
+        run: bash tests/names.sh
